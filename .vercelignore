@@ -1,0 +1,13 @@
+node_modules
+frontend/node_modules
+.next
+frontend/.next
+out
+frontend/out
+backend
+supabase
+__pycache__
+.env
+.env.local
+.env*.local
+*.log
