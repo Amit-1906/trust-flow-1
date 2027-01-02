@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/components/auth/auth-provider";
 import { createClient } from "@/lib/supabase/client";
+import { isPublicTestMode } from "@/lib/public-test-mode";
 import { recordProjectEvent } from "@/lib/projects/service";
 import { SupabaseSetupNotice } from "@/components/auth/supabase-setup-notice";
 import type {
@@ -35,27 +36,32 @@ export default function ProjectsPage() {
 
   const loadData = useCallback(async () => {
     const supabase = createClient();
-    if (!supabase || !profile) {
+    if (!supabase || (!profile && !isPublicTestMode())) {
       setLoading(false);
       return;
     }
 
     setLoading(true);
-    const [{ data: projData }, { data: invData }] = await Promise.all([
+    // Invitations are per-user; anonymous visitors in public test mode have none.
+    const [projRes, invRes] = await Promise.all([
       supabase
         .from("projects")
         .select("*")
         .order("created_at", { ascending: false }),
-      supabase
-        .from("project_invitations")
-        .select("*, project:projects(title, category, budget, currency)")
-        .eq("recipient_id", profile.id)
-        .eq("status", "Pending")
-        .order("created_at", { ascending: false }),
+      profile
+        ? supabase
+            .from("project_invitations")
+            .select("*, project:projects(title, category, budget, currency)")
+            .eq("recipient_id", profile.id)
+            .eq("status", "Pending")
+            .order("created_at", { ascending: false })
+        : Promise.resolve({
+            data: null,
+          } as { data: ProjectInvitationRecord[] | null }),
     ]);
 
-    setProjects((projData as ProjectRecord[]) || []);
-    setInvitations((invData as ProjectInvitationRecord[]) || []);
+    setProjects((projRes.data as ProjectRecord[]) || []);
+    setInvitations((invRes.data as ProjectInvitationRecord[]) || []);
     setLoading(false);
   }, [profile]);
 

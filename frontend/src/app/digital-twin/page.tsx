@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/components/auth/auth-provider";
 import { createClient } from "@/lib/supabase/client";
+import { isPublicTestMode } from "@/lib/public-test-mode";
 import { SupabaseSetupNotice } from "@/components/auth/supabase-setup-notice";
 import type { MilestoneRecord, ProjectEventRecord, ProjectRecord } from "@/types/project";
 
@@ -44,7 +45,7 @@ export default function DigitalTwinPage() {
 
   const loadProjects = useCallback(async () => {
     const supabase = createClient();
-    if (!supabase || !profile) return;
+    if (!supabase || (!profile && !isPublicTestMode())) return;
     const { data } = await supabase
       .from("projects")
       .select("*")
