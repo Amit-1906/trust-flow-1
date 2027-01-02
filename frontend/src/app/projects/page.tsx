@@ -21,6 +21,8 @@ import { createClient } from "@/lib/supabase/client";
 import { isPublicTestMode } from "@/lib/public-test-mode";
 import { recordProjectEvent } from "@/lib/projects/service";
 import { SupabaseSetupNotice } from "@/components/auth/supabase-setup-notice";
+import { DbStatusNotice } from "@/components/shared/db-status-notice";
+import { classifyDbResults, type DbStatus } from "@/lib/supabase/query-status";
 import type {
   ProjectInvitationRecord,
   ProjectRecord,
@@ -28,6 +30,8 @@ import type {
 
 export default function ProjectsPage() {
   const { profile, supabaseReady } = useAuth();
+  const [dbStatus, setDbStatus] = useState<DbStatus>("ok");
+  const [actionError, setActionError] = useState<string | null>(null);
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
   const [invitations, setInvitations] = useState<ProjectInvitationRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -57,9 +61,13 @@ export default function ProjectsPage() {
             .order("created_at", { ascending: false })
         : Promise.resolve({
             data: null,
-          } as { data: ProjectInvitationRecord[] | null }),
+            error: null,
+          } as { data: ProjectInvitationRecord[] | null; error: null }),
     ]);
 
+    if (projRes.error) console.error("[projects] projects query failed:", projRes.error);
+    if (invRes.error) console.error("[projects] project_invitations query failed:", invRes.error);
+    setDbStatus(classifyDbResults([projRes, invRes]));
     setProjects((projRes.data as ProjectRecord[]) || []);
     setInvitations((invRes.data as ProjectInvitationRecord[]) || []);
     setLoading(false);
@@ -77,23 +85,43 @@ export default function ProjectsPage() {
     const supabase = createClient();
     if (!supabase) return;
 
-    await supabase
+    const { error: invErr } = await supabase
       .from("project_invitations")
       .update({ status: decision })
       .eq("id", inv.id);
+    if (invErr) {
+      console.error("[projects] invitation update failed:", invErr);
+      setActionError(
+        `Could not ${decision.toLowerCase()} the invitation: ${invErr.message}`
+      );
+      return;
+    }
 
     if (decision === "Accepted") {
-      await supabase.from("project_members").insert({
+      const { error: memberErr } = await supabase.from("project_members").insert({
         project_id: inv.project_id,
         user_id: profile.id,
         role: "FREELANCER",
         membership_status: "Active",
       });
+      if (memberErr) {
+        console.error("[projects] project_members insert failed:", memberErr);
+        setActionError(
+          `Invitation accepted, but adding you as a project member failed: ${memberErr.message}`
+        );
+        return;
+      }
 
-      await supabase
+      const { error: statusErr } = await supabase
         .from("projects")
         .update({ status: "Active" })
         .eq("id", inv.project_id);
+      if (statusErr) {
+        console.error("[projects] project status update failed:", statusErr);
+        setActionError(
+          `Invitation accepted, but activating the project failed: ${statusErr.message}`
+        );
+      }
 
       await recordProjectEvent({
         projectId: inv.project_id,
@@ -117,6 +145,12 @@ export default function ProjectsPage() {
 
   return (
     <AppShell>
+      {actionError && (
+        <div className="mb-6 rounded-lg border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-200">
+          {actionError}
+        </div>
+      )}
+      <DbStatusNotice status={dbStatus} />
       <PageHeader
         title="Projects"
         description="Manage authorized project workspaces, scope, and freelancer invitations."

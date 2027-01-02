@@ -20,6 +20,8 @@ import { useAuth } from "@/components/auth/auth-provider";
 import { createClient } from "@/lib/supabase/client";
 import { isPublicTestMode } from "@/lib/public-test-mode";
 import { SupabaseSetupNotice } from "@/components/auth/supabase-setup-notice";
+import { DbStatusNotice } from "@/components/shared/db-status-notice";
+import { classifyDbResults, type DbStatus } from "@/lib/supabase/query-status";
 import type { ProjectRecord } from "@/types/project";
 
 interface BlackBoxEvent {
@@ -35,13 +37,129 @@ interface BlackBoxEvent {
   created_at: string;
 }
 
+// ---------------------------------------------------------------------------
+// Client-side hash-chain re-verification.
+// The canonical JSON must byte-match the backend (backend/app/services/blackbox.py):
+//   json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
+// which means: sorted keys, no whitespace, and ensure_ascii=True escaping
+// (every non-ASCII character is written as \uXXXX, astral chars as surrogate
+// pairs). Genesis hash is 64 zeros; event_hash = SHA-256(canonical + prev).
+// ---------------------------------------------------------------------------
+
+const GENESIS_HASH = "0".repeat(64);
+
+function escapeNonAscii(s: string): string {
+  let out = "";
+  for (const ch of s) {
+    const code = ch.codePointAt(0)!;
+    if (code < 0x80) {
+      out += ch;
+    } else if (code > 0xffff) {
+      const hi = Math.floor((code - 0x10000) / 0x400) + 0xd800;
+      const lo = ((code - 0x10000) % 0x400) + 0xdc00;
+      out += "\\u" + hi.toString(16).padStart(4, "0") + "\\u" + lo.toString(16).padStart(4, "0");
+    } else {
+      out += "\\u" + code.toString(16).padStart(4, "0");
+    }
+  }
+  return out;
+}
+
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value === "number" || typeof value === "boolean") {
+    return escapeNonAscii(JSON.stringify(value));
+  }
+  if (typeof value === "string") {
+    return escapeNonAscii(JSON.stringify(value));
+  }
+  if (Array.isArray(value)) {
+    return "[" + value.map((v) => canonicalJson(v)).join(",") + "]";
+  }
+  if (typeof value === "object") {
+    const obj = value as Record<string, unknown>;
+    const keys = Object.keys(obj).sort();
+    return (
+      "{" +
+      keys.map((k) => escapeNonAscii(JSON.stringify(k)) + ":" + canonicalJson(obj[k])).join(",") +
+      "}"
+    );
+  }
+  return "null";
+}
+
+async function sha256Hex(input: string): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(input)
+  );
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+interface IntegrityResult {
+  status: "VERIFIED" | "TAMPER_DETECTED" | "INCOMPLETE_CHAIN" | "EMPTY";
+  failedSequence?: number;
+  reason?: string;
+}
+
+async function verifyBlackBoxChain(
+  events: BlackBoxEvent[]
+): Promise<IntegrityResult> {
+  if (events.length === 0) return { status: "EMPTY" };
+
+  const asc = [...events].sort((a, b) => a.sequence_number - b.sequence_number);
+
+  // 1. Sequence completeness: exactly 1..N with no gaps.
+  for (let i = 0; i < asc.length; i++) {
+    if (asc[i].sequence_number !== i + 1) {
+      return {
+        status: "INCOMPLETE_CHAIN",
+        failedSequence: asc[i].sequence_number,
+        reason: `sequence gap: expected #${i + 1}, found #${asc[i].sequence_number}`,
+      };
+    }
+  }
+
+  // 2. Hash linkage and per-event hash recomputation.
+  let prev = GENESIS_HASH;
+  for (const evt of asc) {
+    if ((evt.hash_algorithm || "SHA-256") !== "SHA-256") {
+      return {
+        status: "INCOMPLETE_CHAIN",
+        failedSequence: evt.sequence_number,
+        reason: `unsupported hash algorithm "${evt.hash_algorithm}" at #${evt.sequence_number}`,
+      };
+    }
+    if (evt.previous_hash !== prev) {
+      return {
+        status: "TAMPER_DETECTED",
+        failedSequence: evt.sequence_number,
+        reason: `previous_hash of #${evt.sequence_number} does not match the chain`,
+      };
+    }
+    const recomputed = await sha256Hex(canonicalJson(evt.payload) + prev);
+    if (recomputed !== evt.event_hash) {
+      return {
+        status: "TAMPER_DETECTED",
+        failedSequence: evt.sequence_number,
+        reason: `recomputed SHA-256 of event #${evt.sequence_number} does not match its stored event_hash`,
+      };
+    }
+    prev = evt.event_hash;
+  }
+  return { status: "VERIFIED" };
+}
+
 export default function ProjectBlackBoxPage() {
   const { profile, supabaseReady } = useAuth();
+  const [dbStatus, setDbStatus] = useState<DbStatus>("ok");
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState("");
   const [events, setEvents] = useState<BlackBoxEvent[]>([]);
   const [selectedEvent, setSelectedEvent] = useState<BlackBoxEvent | null>(null);
   const [loading, setLoading] = useState(true);
+  const [integrity, setIntegrity] = useState<IntegrityResult | null>(null);
 
   const loadProjects = useCallback(async () => {
     const supabase = createClient();
@@ -49,11 +167,13 @@ export default function ProjectBlackBoxPage() {
       setLoading(false);
       return;
     }
-    const { data } = await supabase
+    const res = await supabase
       .from("projects")
       .select("id, title")
       .order("created_at", { ascending: false });
-    const list = (data as ProjectRecord[]) || [];
+    if (res.error) console.error("[blackbox] projects query failed:", res.error);
+    setDbStatus(classifyDbResults([res]));
+    const list = (res.data as ProjectRecord[]) || [];
     setProjects(list);
     if (list.length > 0 && !selectedProjectId) {
       setSelectedProjectId(list[0].id);
@@ -64,12 +184,14 @@ export default function ProjectBlackBoxPage() {
   const loadBlackBoxEvents = useCallback(async () => {
     const supabase = createClient();
     if (!supabase || !selectedProjectId) return;
-    const { data } = await supabase
+    const evtRes = await supabase
       .from("project_blackbox_events")
       .select("*")
       .eq("project_id", selectedProjectId)
       .order("sequence_number", { ascending: false });
-    setEvents((data as BlackBoxEvent[]) || []);
+    if (evtRes.error) console.error("[blackbox] project_blackbox_events query failed:", evtRes.error);
+    setDbStatus(classifyDbResults([evtRes]));
+    setEvents((evtRes.data as BlackBoxEvent[]) || []);
   }, [selectedProjectId]);
 
   useEffect(() => {
@@ -79,6 +201,17 @@ export default function ProjectBlackBoxPage() {
   useEffect(() => {
     loadBlackBoxEvents();
   }, [loadBlackBoxEvents]);
+
+  // Re-verify the hash chain in the browser whenever the ledger changes.
+  useEffect(() => {
+    let cancelled = false;
+    verifyBlackBoxChain(events).then((result) => {
+      if (!cancelled) setIntegrity(result);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [events]);
 
   function handleExportJson() {
     const exportPayload = {
@@ -101,6 +234,7 @@ export default function ProjectBlackBoxPage() {
 
   return (
     <AppShell>
+      <DbStatusNotice status={dbStatus} />
       <PageHeader
         title="Project Black Box"
         description="Tamper-evident SHA-256 hash-chained project history and evidence intelligence ledger."
@@ -152,10 +286,28 @@ export default function ProjectBlackBoxPage() {
         />
         <MetricCard
           title="Integrity Status"
-          value="VERIFIED"
-          subtitle="SHA-256 hash chain"
+          value={
+            !integrity || integrity.status === "EMPTY"
+              ? "—"
+              : integrity.status === "VERIFIED"
+              ? "VERIFIED"
+              : integrity.status
+          }
+          subtitle={
+            integrity?.status === "TAMPER_DETECTED" || integrity?.status === "INCOMPLETE_CHAIN"
+              ? integrity.reason || "Chain re-verification failed"
+              : "Re-verified in browser: linkage + SHA-256 recompute"
+          }
           icon={ShieldCheck}
-          tone="healthy"
+          tone={
+            integrity?.status === "VERIFIED"
+              ? "healthy"
+              : integrity?.status === "TAMPER_DETECTED"
+              ? "critical"
+              : integrity?.status === "INCOMPLETE_CHAIN"
+              ? "attention"
+              : "default"
+          }
         />
         <MetricCard
           title="Hash Algorithm"
