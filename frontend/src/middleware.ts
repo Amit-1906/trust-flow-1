@@ -73,6 +73,9 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
+  // Node.js runtime: the Edge runtime is not supported when deploying
+  // through Vercel Services (multi-service vercel.json). Logic is unchanged.
+  runtime: "nodejs",
   matcher: [
     "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
   ],
