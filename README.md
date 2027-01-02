@@ -65,25 +65,31 @@ Run in order:
 
 ## Production Deployment
 
-There is **no root-level `vercel.json`** on purpose: the repository is deployed as **two separate Vercel projects** (Vercel's supported monorepo pattern via *Root Directory* settings). A multi-service `services` config is not used.
+The root-level `vercel.json` uses Vercel's official **Services** (multi-service) configuration: one Vercel project, two services.
 
-### Option A — Both services on Vercel (recommended)
+| Service | Root | Framework | Public route |
+|---|---|---|---|
+| `trustflow-x-api` | `backend` | `fastapi` (entrypoint `app.main:app`) | `/api/*` |
+| `frontend` | `frontend` | `nextjs` | everything else |
 
-1. **Frontend project**: import the repo, set **Root Directory = `frontend`**. Next.js 16 is auto-detected (no `vercel.json` needed). Environment variables:
-   - `NEXT_PUBLIC_API_URL=/api/v1`
-   - `BACKEND_ORIGIN=https://<your-api-project>.vercel.app` (server-side; enables the same-origin `/api/v1` proxy in `next.config.ts` — no CORS needed)
-   - `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-2. **API project**: import the repo again (or add a second project), set **Root Directory = `backend`**. FastAPI is auto-detected (`requirements.txt` + `app/main.py`). Environment variables:
-   - `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `DATABASE_URL`
-   - `CORS_ORIGINS` (only needed if you skip the `BACKEND_ORIGIN` proxy and call the API cross-origin; JSON list, e.g. `["https://<your-frontend-project>.vercel.app"]`)
-3. Run the Supabase migrations from `supabase/migrations/` in order (SQL Editor).
+- Rewrites preserve the path, so every endpoint stays at its exact public path (`/api/v1/...`).
+- The backend stays private except `/api/*` (`/health`, `/docs` are not publicly routed).
+- Browser API calls use `NEXT_PUBLIC_API_URL=/api/v1` — same-origin `/api/*` requests are routed to the backend, so no CORS setup is needed.
+- No service bindings are configured (no server-side cross-service calls today). If server-side code later needs the backend directly, declare a binding on `frontend` (`type: service`, `format: url`) instead of hardcoding URLs.
 
-Health checks: API project `https://<api-project>.vercel.app/health`.
+### Environment variables (Vercel dashboard)
 
-### Option B — Backend on Render
+- **frontend**: `NEXT_PUBLIC_API_URL=/api/v1`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+- **trustflow-x-api**: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `DATABASE_URL`, `ENVIRONMENT=production` (`CORS_ORIGINS` only needed for direct cross-origin calls)
 
-Deploy `render.yaml` (backend) and keep only the frontend project on Vercel with `BACKEND_ORIGIN=https://<render-service>.onrender.com`. Health check `/health`.
+### Database migrations
+
+Run the SQL files from `supabase/migrations/` in order (Supabase SQL Editor) to enable auth and dashboard data.
+
+### Alternative — Backend on Render
+
+Deploy `render.yaml` (backend) and host only the frontend on Vercel, setting `NEXT_PUBLIC_API_URL=https://<render-service>.onrender.com/api/v1` and a matching `CORS_ORIGINS` on Render.
 
 ### Local development
 
-Copy `frontend/.env.example` to `frontend/.env.local` and `backend/.env.example` to `backend/.env`. With `NEXT_PUBLIC_API_URL=/api/v1` and `BACKEND_ORIGIN=http://127.0.0.1:8000`, the Next.js dev server proxies `/api/v1/*` to uvicorn on the same origin.
+Copy `frontend/.env.example` to `frontend/.env.local` and `backend/.env.example` to `backend/.env`. Locally the browser talks to uvicorn directly via the default `NEXT_PUBLIC_API_URL` fallback (`http://localhost:8000/api/v1`).
