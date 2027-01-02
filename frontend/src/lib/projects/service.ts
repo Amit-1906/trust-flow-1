@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/client";
 import type { UserRole } from "@/types/auth";
 import type { ProjectEventRecord } from "@/types/project";
+import type { PostgrestError } from "@supabase/supabase-js";
 
 export async function recordProjectEvent(params: {
   projectId: string;
@@ -12,13 +13,13 @@ export async function recordProjectEvent(params: {
   metadata?: Record<string, unknown>;
   source?: string;
   correlationId?: string;
-}) {
+}): Promise<{ error: PostgrestError | null }> {
   const supabase = createClient();
-  if (!supabase) return;
+  if (!supabase) return { error: null };
 
   const nowIso = new Date().toISOString();
 
-  await supabase.from("project_events").insert({
+  const { error } = await supabase.from("project_events").insert({
     project_id: params.projectId,
     actor_id: params.actorId,
     actor_role: params.actorRole,
@@ -31,6 +32,15 @@ export async function recordProjectEvent(params: {
     correlation_id: params.correlationId || crypto.randomUUID(),
     created_at: nowIso,
   });
+
+  if (error) {
+    // Event writes are part of the audit trail — never let them fail silently.
+    console.error(
+      `[project_events] failed to record "${params.eventType}" for project ${params.projectId}:`,
+      error
+    );
+  }
+  return { error };
 }
 
 export function computeBehavioralMetricsFromEvents(
