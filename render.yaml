@@ -18,3 +18,8 @@ services:
         sync: false
       - key: SUPABASE_ANON_KEY
         sync: false
+      # JSON list of browser origins allowed to call the API cross-origin,
+      # e.g. ["https://your-frontend.vercel.app"] (not needed when the
+      # frontend proxies API calls same-origin via BACKEND_ORIGIN rewrites)
+      - key: CORS_ORIGINS
+        sync: false

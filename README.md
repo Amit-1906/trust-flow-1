@@ -64,5 +64,26 @@ Run in order:
   ```
 
 ## Production Deployment
-- **Frontend (Vercel)**: Deploy `frontend/` with `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, and `NEXT_PUBLIC_API_URL`.
-- **Backend (Render)**: Use `render.yaml` (`uvicorn app.main:app --host 0.0.0.0 --port $PORT`, health check `/health`).
+
+There is **no root-level `vercel.json`** on purpose: the repository is deployed as **two separate Vercel projects** (Vercel's supported monorepo pattern via *Root Directory* settings). A multi-service `services` config is not used.
+
+### Option A — Both services on Vercel (recommended)
+
+1. **Frontend project**: import the repo, set **Root Directory = `frontend`**. Next.js 16 is auto-detected (no `vercel.json` needed). Environment variables:
+   - `NEXT_PUBLIC_API_URL=/api/v1`
+   - `BACKEND_ORIGIN=https://<your-api-project>.vercel.app` (server-side; enables the same-origin `/api/v1` proxy in `next.config.ts` — no CORS needed)
+   - `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+2. **API project**: import the repo again (or add a second project), set **Root Directory = `backend`**. FastAPI is auto-detected (`requirements.txt` + `app/main.py`). Environment variables:
+   - `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `DATABASE_URL`
+   - `CORS_ORIGINS` (only needed if you skip the `BACKEND_ORIGIN` proxy and call the API cross-origin; JSON list, e.g. `["https://<your-frontend-project>.vercel.app"]`)
+3. Run the Supabase migrations from `supabase/migrations/` in order (SQL Editor).
+
+Health checks: API project `https://<api-project>.vercel.app/health`.
+
+### Option B — Backend on Render
+
+Deploy `render.yaml` (backend) and keep only the frontend project on Vercel with `BACKEND_ORIGIN=https://<render-service>.onrender.com`. Health check `/health`.
+
+### Local development
+
+Copy `frontend/.env.example` to `frontend/.env.local` and `backend/.env.example` to `backend/.env`. With `NEXT_PUBLIC_API_URL=/api/v1` and `BACKEND_ORIGIN=http://127.0.0.1:8000`, the Next.js dev server proxies `/api/v1/*` to uvicorn on the same origin.
