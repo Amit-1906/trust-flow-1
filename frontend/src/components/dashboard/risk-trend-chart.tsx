@@ -14,19 +14,31 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Badge } from "@/components/ui/badge";
 import { RiskTrendPoint } from "@/types/trustflow";
 
-export function RiskTrendChart({ data }: { data: RiskTrendPoint[] }) {
+export function RiskTrendChart({
+  data,
+  badge = "Demo Data",
+  description = "7-day simulated behavioral stability index across active projects",
+}: {
+  data: RiskTrendPoint[];
+  badge?: string;
+  description?: string;
+}) {
   return (
     <Card className="h-full">
       <CardHeader className="flex flex-row items-center justify-between">
         <div>
           <CardTitle>Project DNA Stability vs. Deviation</CardTitle>
-          <CardDescription>
-            7-day simulated behavioral stability index across active projects
-          </CardDescription>
+          <CardDescription>{description}</CardDescription>
         </div>
-        <Badge variant="cyan">Demo Data</Badge>
+        <Badge variant="cyan">{badge}</Badge>
       </CardHeader>
       <CardContent>
+        {data.length === 0 ? (
+          <div className="h-64 w-full flex items-center justify-center text-xs text-[#94A3B8]">
+            No risk predictions recorded yet — the stability trend will appear once
+            prediction data exists in the database.
+          </div>
+        ) : (
         <div className="h-64 w-full">
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart
@@ -92,6 +104,7 @@ export function RiskTrendChart({ data }: { data: RiskTrendPoint[] }) {
             </AreaChart>
           </ResponsiveContainer>
         </div>
+        )}
       </CardContent>
     </Card>
   );

@@ -3,17 +3,30 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Badge } from "@/components/ui/badge";
 import { ActivityEvent } from "@/types/trustflow";
 
-export function ActivityTimeline({ events }: { events: ActivityEvent[] }) {
+export function ActivityTimeline({
+  events,
+  badge = "Simulated",
+  description = "Recent simulated DNA & milestone events",
+}: {
+  events: ActivityEvent[];
+  badge?: string;
+  description?: string;
+}) {
   return (
     <Card className="h-full">
       <CardHeader className="flex flex-row items-center justify-between">
         <div>
           <CardTitle>Project Activity Timeline</CardTitle>
-          <CardDescription>Recent simulated DNA & milestone events</CardDescription>
+          <CardDescription>{description}</CardDescription>
         </div>
-        <Badge variant="default">Simulated</Badge>
+        <Badge variant="default">{badge}</Badge>
       </CardHeader>
       <CardContent>
+        {events.length === 0 ? (
+          <p className="text-xs text-[#94A3B8]">
+            No project events recorded yet — activity will appear here as it happens.
+          </p>
+        ) : (
         <div className="space-y-4">
           {events.map((evt) => (
             <div
@@ -46,6 +59,7 @@ export function ActivityTimeline({ events }: { events: ActivityEvent[] }) {
             </div>
           ))}
         </div>
+        )}
       </CardContent>
     </Card>
   );

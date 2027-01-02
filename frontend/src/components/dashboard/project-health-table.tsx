@@ -9,8 +9,12 @@ import { ProjectSummary } from "@/types/trustflow";
 
 export function ProjectHealthTable({
   projects,
+  badge = "Demo Data",
+  description = "Simulated Project DNA stability and milestone progress",
 }: {
   projects: ProjectSummary[];
+  badge?: string;
+  description?: string;
 }) {
   const [selected, setSelected] = useState<ProjectSummary | null>(null);
 
@@ -20,11 +24,9 @@ export function ProjectHealthTable({
         <CardHeader className="flex flex-row items-center justify-between">
           <div>
             <CardTitle>Project Health Overview</CardTitle>
-            <CardDescription>
-              Simulated Project DNA stability and milestone progress
-            </CardDescription>
+            <CardDescription>{description}</CardDescription>
           </div>
-          <Badge variant="cyan">Demo Data</Badge>
+          <Badge variant="cyan">{badge}</Badge>
         </CardHeader>
         <CardContent>
           <div className="overflow-x-auto">
@@ -40,7 +42,14 @@ export function ProjectHealthTable({
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/[0.06]">
-                {projects.map((p) => (
+        {projects.length === 0 && (
+          <tr>
+            <td colSpan={6} className="py-6 text-center text-xs text-[#94A3B8]">
+              No projects visible yet — the database may be empty or awaiting migrations.
+            </td>
+          </tr>
+        )}
+        {projects.map((p) => (
                   <tr
                     key={p.id}
                     className="hover:bg-white/[0.02] transition-colors"

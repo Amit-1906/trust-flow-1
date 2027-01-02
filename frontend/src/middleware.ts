@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
+import { isPublicTestMode } from "@/lib/public-test-mode";
 
 const PROTECTED_PREFIXES = [
   "/dashboard",
@@ -19,6 +20,13 @@ const PROTECTED_PREFIXES = [
 ];
 
 export async function middleware(request: NextRequest) {
+  // Temporary public testing mode: allow anonymous access to all routes.
+  // Authentication stays fully intact; set NEXT_PUBLIC_PUBLIC_TEST_MODE to
+  // "false" to restore the mandatory-login redirects below.
+  if (isPublicTestMode()) {
+    return NextResponse.next();
+  }
+
   if (!isSupabaseConfigured()) {
     return NextResponse.next();
   }
