@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/components/auth/auth-provider";
 import { createClient } from "@/lib/supabase/client";
+import { isPublicTestMode } from "@/lib/public-test-mode";
 
 interface Message {
   role: "user" | "assistant";
@@ -39,7 +40,7 @@ export function TrustflowAiAssistant() {
     if (!queryText) setInput("");
 
     const supabase = createClient();
-    if (!supabase || !profile) {
+    if (!supabase || (!profile && !isPublicTestMode())) {
       setMessages((prev) => [
         ...prev,
         {

@@ -9,6 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/components/auth/auth-provider";
 import { createClient } from "@/lib/supabase/client";
+import { isPublicTestMode } from "@/lib/public-test-mode";
 import { computeBehavioralMetricsFromEvents } from "@/lib/projects/service";
 import { SupabaseSetupNotice } from "@/components/auth/supabase-setup-notice";
 import type { ProjectEventRecord, ProjectRecord } from "@/types/project";
@@ -25,7 +26,7 @@ export default function ProjectEventIntelligencePage() {
 
   const loadIntelligence = useCallback(async () => {
     const supabase = createClient();
-    if (!supabase || !profile) {
+    if (!supabase || (!profile && !isPublicTestMode())) {
       setLoading(false);
       return;
     }

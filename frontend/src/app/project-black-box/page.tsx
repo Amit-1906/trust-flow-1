@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { useAuth } from "@/components/auth/auth-provider";
 import { createClient } from "@/lib/supabase/client";
+import { isPublicTestMode } from "@/lib/public-test-mode";
 import { SupabaseSetupNotice } from "@/components/auth/supabase-setup-notice";
 import type { ProjectRecord } from "@/types/project";
 
@@ -44,7 +45,7 @@ export default function ProjectBlackBoxPage() {
 
   const loadProjects = useCallback(async () => {
     const supabase = createClient();
-    if (!supabase || !profile) {
+    if (!supabase || (!profile && !isPublicTestMode())) {
       setLoading(false);
       return;
     }
