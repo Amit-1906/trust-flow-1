@@ -20,6 +20,8 @@ import { useAuth } from "@/components/auth/auth-provider";
 import { createClient } from "@/lib/supabase/client";
 import { isPublicTestMode } from "@/lib/public-test-mode";
 import { SupabaseSetupNotice } from "@/components/auth/supabase-setup-notice";
+import { DbStatusNotice } from "@/components/shared/db-status-notice";
+import { classifyDbResults, type DbStatus } from "@/lib/supabase/query-status";
 
 interface RecoveryCase {
   id: string;
@@ -39,6 +41,7 @@ const AGENT_PIPELINE = [
 
 export default function AutonomousRecoveryPage() {
   const { profile, supabaseReady } = useAuth();
+  const [dbStatus, setDbStatus] = useState<DbStatus>("ok");
   const [cases, setCases] = useState<RecoveryCase[]>([]);
   const [loading, setLoading] = useState(true);
   const [approvalMessage, setApprovalMessage] = useState<string | null>(null);
@@ -50,11 +53,13 @@ export default function AutonomousRecoveryPage() {
       return;
     }
     setLoading(true);
-    const { data } = await supabase
+    const res = await supabase
       .from("recovery_cases")
       .select("*")
       .order("created_at", { ascending: false });
-    setCases((data as RecoveryCase[]) || []);
+    if (res.error) console.error("[recovery] recovery_cases query failed:", res.error);
+    setDbStatus(classifyDbResults([res]));
+    setCases((res.data as RecoveryCase[]) || []);
     setLoading(false);
   }, [profile]);
 
@@ -64,6 +69,7 @@ export default function AutonomousRecoveryPage() {
 
   return (
     <AppShell>
+      <DbStatusNotice status={dbStatus} />
       <PageHeader
         title="Autonomous Recovery Center"
         description="Multi-agent investigation, human-in-the-loop approval, and controlled recovery execution."
@@ -138,6 +144,13 @@ export default function AutonomousRecoveryPage() {
           <Badge variant="cyan">Human-in-the-Loop Enforced</Badge>
         </CardHeader>
         <CardContent>
+          <p className="mb-4 rounded-lg border border-white/[0.08] bg-[#0D1424] p-3 text-[11px] text-[#94A3B8]">
+            <strong className="text-[#F1F5FC] font-medium">Not yet implemented:</strong> the
+            case-approval write path and the execution orchestrator are still pending —
+            the buttons below only record a local acknowledgment in your browser and
+            persist nothing to the database. Recovery cases themselves are read live
+            from <code className="font-mono">recovery_cases</code>.
+          </p>
           {approvalMessage && (
             <div className="mb-4 rounded-lg border border-[#35D6F2]/30 bg-[#35D6F2]/10 p-3 text-xs text-[#35D6F2]">
               {approvalMessage}
@@ -175,22 +188,24 @@ export default function AutonomousRecoveryPage() {
                       size="sm"
                       onClick={() =>
                         setApprovalMessage(
-                          `Approval recorded for case ${c.id}. Execution requires backend confirmation.`
+                          `Local acknowledgment recorded for case ${c.id}. NOTE: no approval was written to the database — the execution pipeline is not yet implemented.`
                         )
                       }
                     >
                       <CheckCircle2 className="h-3.5 w-3.5" />
-                      Approve Plan
+                      Approve Plan (local only)
                     </Button>
                     <Button
                       size="sm"
                       variant="outline"
                       onClick={() =>
-                        setApprovalMessage(`Plan rejected for case ${c.id}.`)
+                        setApprovalMessage(
+                          `Local rejection noted for case ${c.id}. No database write — the execution pipeline is not yet implemented.`
+                        )
                       }
                     >
                       <XCircle className="h-3.5 w-3.5" />
-                      Reject
+                      Reject (local only)
                     </Button>
                   </div>
                 </div>

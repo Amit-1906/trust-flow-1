@@ -11,6 +11,8 @@ import { useAuth } from "@/components/auth/auth-provider";
 import { createClient } from "@/lib/supabase/client";
 import { isPublicTestMode } from "@/lib/public-test-mode";
 import { SupabaseSetupNotice } from "@/components/auth/supabase-setup-notice";
+import { DbStatusNotice } from "@/components/shared/db-status-notice";
+import { classifyDbResults, type DbStatus } from "@/lib/supabase/query-status";
 import type { MilestoneSubmissionRecord, ProjectRecord } from "@/types/project";
 
 interface EvidenceFileRow {
@@ -23,6 +25,7 @@ interface EvidenceFileRow {
 
 export default function EvidenceIntelligencePage() {
   const { profile, supabaseReady } = useAuth();
+  const [dbStatus, setDbStatus] = useState<DbStatus>("ok");
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState("");
   const [submissions, setSubmissions] = useState<MilestoneSubmissionRecord[]>([]);
@@ -31,11 +34,13 @@ export default function EvidenceIntelligencePage() {
   const loadProjects = useCallback(async () => {
     const supabase = createClient();
     if (!supabase || (!profile && !isPublicTestMode())) return;
-    const { data } = await supabase
+    const res = await supabase
       .from("projects")
       .select("id, title")
       .order("created_at", { ascending: false });
-    const list = (data as ProjectRecord[]) || [];
+    if (res.error) console.error("[evidence] projects query failed:", res.error);
+    setDbStatus(classifyDbResults([res]));
+    const list = (res.data as ProjectRecord[]) || [];
     setProjects(list);
     if (list.length > 0 && !selectedProjectId) {
       setSelectedProjectId(list[0].id);
@@ -46,7 +51,7 @@ export default function EvidenceIntelligencePage() {
     const supabase = createClient();
     if (!supabase || !selectedProjectId) return;
 
-    const [{ data: ms }, { data: files }] = await Promise.all([
+    const [msRes, filesRes] = await Promise.all([
       supabase.from("milestones").select("id").eq("project_id", selectedProjectId),
       supabase
         .from("project_evidence_files")
@@ -55,15 +60,20 @@ export default function EvidenceIntelligencePage() {
         .order("created_at", { ascending: false }),
     ]);
 
-    setEvidenceFiles((files as EvidenceFileRow[]) || []);
-    const msIds = (ms || []).map((m: { id: string }) => m.id);
+    if (msRes.error) console.error("[evidence] milestones query failed:", msRes.error);
+    if (filesRes.error) console.error("[evidence] project_evidence_files query failed:", filesRes.error);
+    setDbStatus(classifyDbResults([msRes, filesRes]));
+    setEvidenceFiles((filesRes.data as EvidenceFileRow[]) || []);
+    const msIds = (msRes.data || []).map((m: { id: string }) => m.id);
     if (msIds.length > 0) {
-      const { data: subs } = await supabase
+      const subsRes = await supabase
         .from("milestone_submissions")
         .select("*")
         .in("milestone_id", msIds)
         .order("submitted_at", { ascending: false });
-      setSubmissions((subs as MilestoneSubmissionRecord[]) || []);
+      if (subsRes.error) console.error("[evidence] milestone_submissions query failed:", subsRes.error);
+      setDbStatus((prev) => (prev === "ok" ? classifyDbResults([subsRes]) : prev));
+      setSubmissions((subsRes.data as MilestoneSubmissionRecord[]) || []);
     } else {
       setSubmissions([]);
     }
@@ -79,6 +89,7 @@ export default function EvidenceIntelligencePage() {
 
   return (
     <AppShell>
+      <DbStatusNotice status={dbStatus} />
       <PageHeader
         title="Evidence Intelligence"
         description="Objective verification of milestone submissions, deliverable artifacts, and SHA-256 file hashes."

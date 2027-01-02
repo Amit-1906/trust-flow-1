@@ -12,6 +12,8 @@ import { createClient } from "@/lib/supabase/client";
 import { isPublicTestMode } from "@/lib/public-test-mode";
 import { computeBehavioralMetricsFromEvents } from "@/lib/projects/service";
 import { SupabaseSetupNotice } from "@/components/auth/supabase-setup-notice";
+import { DbStatusNotice } from "@/components/shared/db-status-notice";
+import { classifyDbResults, type DbStatus } from "@/lib/supabase/query-status";
 import type { ProjectEventRecord, ProjectRecord } from "@/types/project";
 
 export default function ProjectEventIntelligencePage() {
@@ -19,10 +21,16 @@ export default function ProjectEventIntelligencePage() {
   const [events, setEvents] = useState<ProjectEventRecord[]>([]);
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [dbStatus, setDbStatus] = useState<DbStatus>("ok");
 
   const [projectFilter, setProjectFilter] = useState("ALL");
   const [roleFilter, setRoleFilter] = useState("ALL");
   const [categoryFilter, setCategoryFilter] = useState("ALL");
+  const [todayStr, setTodayStr] = useState("");
+
+  useEffect(() => {
+    setTodayStr(new Date().toISOString().slice(0, 10));
+  }, []);
 
   const loadIntelligence = useCallback(async () => {
     const supabase = createClient();
@@ -32,7 +40,7 @@ export default function ProjectEventIntelligencePage() {
     }
 
     setLoading(true);
-    const [{ data: evts }, { data: projs }] = await Promise.all([
+    const [evtRes, projRes] = await Promise.all([
       supabase
         .from("project_events")
         .select("*")
@@ -40,9 +48,12 @@ export default function ProjectEventIntelligencePage() {
         .limit(200),
       supabase.from("projects").select("id, title"),
     ]);
+    setDbStatus(classifyDbResults([evtRes, projRes]));
+    if (evtRes.error) console.error("[events] project_events query failed:", evtRes.error);
+    if (projRes.error) console.error("[events] projects query failed:", projRes.error);
 
-    setEvents((evts as ProjectEventRecord[]) || []);
-    setProjects((projs as ProjectRecord[]) || []);
+    setEvents((evtRes.data as ProjectEventRecord[]) || []);
+    setProjects((projRes.data as ProjectRecord[]) || []);
     setLoading(false);
   }, [profile]);
 
@@ -65,7 +76,7 @@ export default function ProjectEventIntelligencePage() {
     return true;
   });
 
-  const metrics = computeBehavioralMetricsFromEvents(filteredEvents);
+  const metrics = computeBehavioralMetricsFromEvents(filteredEvents, todayStr);
 
   return (
     <AppShell>
@@ -80,6 +91,8 @@ export default function ProjectEventIntelligencePage() {
           <SupabaseSetupNotice />
         </div>
       )}
+
+      <DbStatusNotice status={dbStatus} />
 
       {/* Metrics */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4 mb-6">
