@@ -93,7 +93,7 @@ export default function SettingsPage() {
       <PageHeader
         title="Settings"
         description="Manage your profile, security, and active session."
-        badge={profile?.role || "Demo"}
+        badge={profile?.role || "NOT SIGNED IN"}
       />
 
       {!supabaseReady && (
