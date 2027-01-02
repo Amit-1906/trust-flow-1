@@ -29,6 +29,8 @@ import { useAuth } from "@/components/auth/auth-provider";
 import { createClient } from "@/lib/supabase/client";
 import { isPublicTestMode } from "@/lib/public-test-mode";
 import { SupabaseSetupNotice } from "@/components/auth/supabase-setup-notice";
+import { DbStatusNotice } from "@/components/shared/db-status-notice";
+import { classifyDbResults, type DbStatus } from "@/lib/supabase/query-status";
 import type { MilestoneRecord, ProjectEventRecord, ProjectRecord } from "@/types/project";
 
 interface RiskItem {
@@ -49,6 +51,7 @@ function getLevel(score: number): "LOW" | "MODERATE" | "HIGH" | "CRITICAL" {
 
 export default function FailureRadarPage() {
   const { profile, supabaseReady } = useAuth();
+  const [dbStatus, setDbStatus] = useState<DbStatus>("ok");
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState("");
   const [events, setEvents] = useState<ProjectEventRecord[]>([]);
@@ -58,11 +61,13 @@ export default function FailureRadarPage() {
   const loadProjects = useCallback(async () => {
     const supabase = createClient();
     if (!supabase || (!profile && !isPublicTestMode())) return;
-    const { data } = await supabase
+    const res = await supabase
       .from("projects")
       .select("id, title")
       .order("created_at", { ascending: false });
-    const list = (data as ProjectRecord[]) || [];
+    if (res.error) console.error("[radar] projects query failed:", res.error);
+    setDbStatus(classifyDbResults([res]));
+    const list = (res.data as ProjectRecord[]) || [];
     setProjects(list);
     if (list.length > 0 && !selectedProjectId) {
       setSelectedProjectId(list[0].id);
@@ -72,12 +77,15 @@ export default function FailureRadarPage() {
   const loadProjectData = useCallback(async () => {
     const supabase = createClient();
     if (!supabase || !selectedProjectId) return;
-    const [{ data: evts }, { data: ms }] = await Promise.all([
+    const [evtsRes, msRes] = await Promise.all([
       supabase.from("project_events").select("*").eq("project_id", selectedProjectId),
       supabase.from("milestones").select("*").eq("project_id", selectedProjectId),
     ]);
-    setEvents((evts as ProjectEventRecord[]) || []);
-    setMilestones((ms as MilestoneRecord[]) || []);
+    if (evtsRes.error) console.error("[radar] project_events query failed:", evtsRes.error);
+    if (msRes.error) console.error("[radar] milestones query failed:", msRes.error);
+    setDbStatus(classifyDbResults([evtsRes, msRes]));
+    setEvents((evtsRes.data as ProjectEventRecord[]) || []);
+    setMilestones((msRes.data as MilestoneRecord[]) || []);
   }, [selectedProjectId]);
 
   useEffect(() => {
@@ -144,6 +152,7 @@ export default function FailureRadarPage() {
 
   return (
     <AppShell>
+      <DbStatusNotice status={dbStatus} />
       <PageHeader
         title="Predictive Failure Radar"
         description="Four independent risk estimators powered by Project DNA, milestone velocity, and recorded events."

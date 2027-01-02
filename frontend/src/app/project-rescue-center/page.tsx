@@ -19,10 +19,13 @@ import { useAuth } from "@/components/auth/auth-provider";
 import { createClient } from "@/lib/supabase/client";
 import { isPublicTestMode } from "@/lib/public-test-mode";
 import { SupabaseSetupNotice } from "@/components/auth/supabase-setup-notice";
+import { DbStatusNotice } from "@/components/shared/db-status-notice";
+import { classifyDbResults, type DbStatus } from "@/lib/supabase/query-status";
 import type { MilestoneRecord, ProjectEventRecord, ProjectRecord } from "@/types/project";
 
 export default function ProjectRescueCenterPage() {
   const { profile, supabaseReady } = useAuth();
+  const [dbStatus, setDbStatus] = useState<DbStatus>("ok");
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState("");
   const [milestones, setMilestones] = useState<MilestoneRecord[]>([]);
@@ -32,11 +35,13 @@ export default function ProjectRescueCenterPage() {
   const loadProjects = useCallback(async () => {
     const supabase = createClient();
     if (!supabase || (!profile && !isPublicTestMode())) return;
-    const { data } = await supabase
+    const res = await supabase
       .from("projects")
       .select("*")
       .order("created_at", { ascending: false });
-    const list = (data as ProjectRecord[]) || [];
+    if (res.error) console.error("[rescue] projects query failed:", res.error);
+    setDbStatus(classifyDbResults([res]));
+    const list = (res.data as ProjectRecord[]) || [];
     setProjects(list);
     if (list.length > 0 && !selectedProjectId) {
       setSelectedProjectId(list[0].id);
@@ -46,12 +51,15 @@ export default function ProjectRescueCenterPage() {
   const loadProjectState = useCallback(async () => {
     const supabase = createClient();
     if (!supabase || !selectedProjectId) return;
-    const [{ data: ms }, { data: evts }] = await Promise.all([
+    const [msRes, evtsRes] = await Promise.all([
       supabase.from("milestones").select("*").eq("project_id", selectedProjectId),
       supabase.from("project_events").select("*").eq("project_id", selectedProjectId),
     ]);
-    setMilestones((ms as MilestoneRecord[]) || []);
-    setEvents((evts as ProjectEventRecord[]) || []);
+    if (msRes.error) console.error("[rescue] milestones query failed:", msRes.error);
+    if (evtsRes.error) console.error("[rescue] project_events query failed:", evtsRes.error);
+    setDbStatus(classifyDbResults([msRes, evtsRes]));
+    setMilestones((msRes.data as MilestoneRecord[]) || []);
+    setEvents((evtsRes.data as ProjectEventRecord[]) || []);
   }, [selectedProjectId]);
 
   useEffect(() => {
@@ -111,6 +119,7 @@ export default function ProjectRescueCenterPage() {
 
   return (
     <AppShell>
+      <DbStatusNotice status={dbStatus} />
       <PageHeader
         title="Project Rescue Center"
         description="Reconstruct project state, inventory deliverables, and generate secure handover packages."

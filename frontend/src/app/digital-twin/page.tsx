@@ -12,6 +12,8 @@ import { useAuth } from "@/components/auth/auth-provider";
 import { createClient } from "@/lib/supabase/client";
 import { isPublicTestMode } from "@/lib/public-test-mode";
 import { SupabaseSetupNotice } from "@/components/auth/supabase-setup-notice";
+import { DbStatusNotice } from "@/components/shared/db-status-notice";
+import { classifyDbResults, type DbStatus } from "@/lib/supabase/query-status";
 import type { MilestoneRecord, ProjectEventRecord, ProjectRecord } from "@/types/project";
 
 const SCENARIOS = [
@@ -26,6 +28,7 @@ const SCENARIOS = [
 
 export default function DigitalTwinPage() {
   const { profile, supabaseReady } = useAuth();
+  const [dbStatus, setDbStatus] = useState<DbStatus>("ok");
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState("");
   const [milestones, setMilestones] = useState<MilestoneRecord[]>([]);
@@ -46,11 +49,13 @@ export default function DigitalTwinPage() {
   const loadProjects = useCallback(async () => {
     const supabase = createClient();
     if (!supabase || (!profile && !isPublicTestMode())) return;
-    const { data } = await supabase
+    const res = await supabase
       .from("projects")
       .select("*")
       .order("created_at", { ascending: false });
-    const list = (data as ProjectRecord[]) || [];
+    if (res.error) console.error("[digital-twin] projects query failed:", res.error);
+    setDbStatus(classifyDbResults([res]));
+    const list = (res.data as ProjectRecord[]) || [];
     setProjects(list);
     if (list.length > 0 && !selectedProjectId) {
       setSelectedProjectId(list[0].id);
@@ -60,12 +65,15 @@ export default function DigitalTwinPage() {
   const loadProjectTwin = useCallback(async () => {
     const supabase = createClient();
     if (!supabase || !selectedProjectId) return;
-    const [{ data: ms }, { data: evts }] = await Promise.all([
+    const [msRes, evtsRes] = await Promise.all([
       supabase.from("milestones").select("*").eq("project_id", selectedProjectId),
       supabase.from("project_events").select("*").eq("project_id", selectedProjectId),
     ]);
-    setMilestones((ms as MilestoneRecord[]) || []);
-    setEvents((evts as ProjectEventRecord[]) || []);
+    if (msRes.error) console.error("[digital-twin] milestones query failed:", msRes.error);
+    if (evtsRes.error) console.error("[digital-twin] project_events query failed:", evtsRes.error);
+    setDbStatus(classifyDbResults([msRes, evtsRes]));
+    setMilestones((msRes.data as MilestoneRecord[]) || []);
+    setEvents((evtsRes.data as ProjectEventRecord[]) || []);
     setSimResult(null);
   }, [selectedProjectId]);
 
@@ -136,6 +144,7 @@ export default function DigitalTwinPage() {
 
   return (
     <AppShell>
+      <DbStatusNotice status={dbStatus} />
       <PageHeader
         title="Digital Twin & What-If Simulator"
         description="Live structural replica of project milestones, dependencies, and What-If risk simulations."
