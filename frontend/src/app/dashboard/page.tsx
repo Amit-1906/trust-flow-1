@@ -11,6 +11,10 @@ import { ProjectHealthTable } from "@/components/dashboard/project-health-table"
 import { useAuth } from "@/components/auth/auth-provider";
 import { createClient } from "@/lib/supabase/client";
 import { isPublicTestMode } from "@/lib/public-test-mode";
+import {
+  classifyDbResults,
+  type DbStatus,
+} from "@/lib/supabase/query-status";
 import { Button } from "@/components/ui/button";
 import {
   DEMO_METRICS,
@@ -142,6 +146,7 @@ export default function DashboardPage() {
 
   const [live, setLive] = useState<LiveWorkspaceData | null>(null);
   const [liveLoading, setLiveLoading] = useState(false);
+  const [dbStatus, setDbStatus] = useState<DbStatus>("ok");
 
   useEffect(() => {
     if (!supabaseReady) return;
@@ -171,7 +176,10 @@ export default function DashboardPage() {
           .order("created_at", { ascending: false }),
         profile
           ? supabase.from("project_members").select("id, project_id, user_id")
-          : Promise.resolve({ data: null } as { data: MemberRow[] | null }),
+          : Promise.resolve({ data: null, error: null } as {
+              data: MemberRow[] | null;
+              error: null;
+            }),
       ]);
 
       if (cancelled) return;
@@ -181,6 +189,17 @@ export default function DashboardPage() {
       const events = (evtRes.data as EventRow[]) || [];
       const predictions = (predRes.data as PredictionRow[]) || [];
       const members = (memberRes.data as MemberRow[]) || [];
+
+      // Classify query failures so the UI can distinguish a genuinely empty
+      // database from missing migrations (PGRST205) and RLS denial (42501).
+      const queryResults = [projRes, msRes, evtRes, predRes, memberRes];
+      const status = classifyDbResults(queryResults);
+      if (!cancelled) setDbStatus(status);
+      if (status !== "ok") {
+        for (const r of queryResults) {
+          if (r?.error) console.error("[dashboard] Supabase query error:", r.error);
+        }
+      }
 
       // Latest risk prediction per project (predictions arrive newest-first).
       const latestPrediction = new Map<string, PredictionRow>();
@@ -427,11 +446,48 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {supabaseReady && !liveLoading && live && live.summaries.length === 0 && (
+      {supabaseReady && !liveLoading && live && live.summaries.length === 0 && dbStatus === "migrations_missing" && (
         <div className="mb-6 rounded-lg border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-200">
-          Connected to Supabase, but no projects are visible yet. The database may be
-          empty or the SQL migrations (001–012) have not been applied yet. Anonymous
-          access is limited to rows explicitly allowed by Row Level Security.
+          <strong className="font-medium">Database migrations have not been applied yet.</strong>{" "}
+          Supabase is reachable, but the workspace queries return PGRST205 (“could not
+          find the table”) — the SQL migrations (001–013) have never been executed on
+          this project, so the tables do not exist. Nothing is simulated to fill the
+          gap. Apply{" "}
+          <code className="rounded bg-black/30 px-1 py-0.5 font-mono text-xs">
+            supabase/APPLY_ALL_MIGRATIONS.sql
+          </code>{" "}
+          in the Supabase Dashboard → SQL Editor, then reload this page.
+        </div>
+      )}
+
+      {supabaseReady && !liveLoading && live && live.summaries.length === 0 && dbStatus === "access_restricted" && (
+        <div className="mb-6 rounded-lg border border-[#8875FF]/30 bg-[#8875FF]/10 p-4 text-sm text-[#C4B5FD]">
+          <strong className="font-medium">Row Level Security restricted the workspace queries.</strong>{" "}
+          The database connection works, but the current role (anonymous in public test
+          mode, or a signed-in account without project membership) is not allowed to
+          read these rows. Sign in with an account that owns or is a member of a
+          project to see them.
+        </div>
+      )}
+
+      {supabaseReady && !liveLoading && live && live.summaries.length === 0 && dbStatus === "error" && (
+        <div className="mb-6 rounded-lg border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-200">
+          <strong className="font-medium">The live database returned an unexpected error.</strong>{" "}
+          The workspace does not fall back to simulated data. Reload the page and check
+          the browser console for the exact Supabase error code.
+        </div>
+      )}
+
+      {supabaseReady && !liveLoading && live && live.summaries.length === 0 && dbStatus === "ok" && (
+        <div className="mb-6 rounded-lg border border-[#35D6F2]/30 bg-[#0D1424] p-4 text-sm text-[#94A3B8]">
+          <strong className="text-[#F1F5FC]">
+            Connected to the live database — and it is genuinely empty.
+          </strong>{" "}
+          Every metric on this page is a real zero queried from Supabase; no
+          demonstration records are shown. {""}
+          {user
+            ? "Create your first project from the Projects module to start tracking delivery."
+            : "You are browsing in public test mode (anonymous read-only access). Sign in to create the first project."}
         </div>
       )}
 

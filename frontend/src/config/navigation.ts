@@ -47,7 +47,6 @@ export const NAV_ITEMS: NavItem[] = [
     title: "Failure Radar",
     href: "/failure-radar",
     icon: Radar,
-    badge: "2",
   },
   {
     title: "Digital Twin",
