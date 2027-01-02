@@ -5,7 +5,7 @@ frontend/.next
 out
 frontend/out
 .venv
-supabase
+/supabase
 __pycache__
 .env
 .env.local
