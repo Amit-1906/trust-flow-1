@@ -27,6 +27,8 @@ import { useAuth } from "@/components/auth/auth-provider";
 import { createClient } from "@/lib/supabase/client";
 import { isPublicTestMode } from "@/lib/public-test-mode";
 import { SupabaseSetupNotice } from "@/components/auth/supabase-setup-notice";
+import { DbStatusNotice } from "@/components/shared/db-status-notice";
+import { classifyDbResults, type DbStatus } from "@/lib/supabase/query-status";
 import type { ProjectEventRecord, ProjectRecord } from "@/types/project";
 
 interface DnaAnomaly {
@@ -40,6 +42,7 @@ interface DnaAnomaly {
 
 export default function ProjectDnaPage() {
   const { profile, supabaseReady } = useAuth();
+  const [dbStatus, setDbStatus] = useState<DbStatus>("ok");
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string>("");
   const [events, setEvents] = useState<ProjectEventRecord[]>([]);
@@ -55,11 +58,13 @@ export default function ProjectDnaPage() {
       setLoading(false);
       return;
     }
-    const { data } = await supabase
+    const res = await supabase
       .from("projects")
       .select("id, title")
       .order("created_at", { ascending: false });
-    const list = (data as ProjectRecord[]) || [];
+    if (res.error) console.error("[dna] projects query failed:", res.error);
+    setDbStatus(classifyDbResults([res]));
+    const list = (res.data as ProjectRecord[]) || [];
     setProjects(list);
     if (list.length > 0 && !selectedProjectId) {
       setSelectedProjectId(list[0].id);
@@ -70,12 +75,14 @@ export default function ProjectDnaPage() {
   const loadProjectEvents = useCallback(async () => {
     const supabase = createClient();
     if (!supabase || !selectedProjectId) return;
-    const { data } = await supabase
+    const evtRes = await supabase
       .from("project_events")
       .select("*")
       .eq("project_id", selectedProjectId)
       .order("created_at", { ascending: true });
-    setEvents((data as ProjectEventRecord[]) || []);
+    if (evtRes.error) console.error("[dna] project_events query failed:", evtRes.error);
+    setDbStatus(classifyDbResults([evtRes]));
+    setEvents((evtRes.data as ProjectEventRecord[]) || []);
   }, [selectedProjectId]);
 
   useEffect(() => {
@@ -144,6 +151,7 @@ export default function ProjectDnaPage() {
 
   return (
     <AppShell>
+      <DbStatusNotice status={dbStatus} />
       <PageHeader
         title="Project DNA"
         description="Project-specific behavioral fingerprint engine that learns normal patterns and detects deviations."
