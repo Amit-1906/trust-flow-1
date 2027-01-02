@@ -9,6 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/components/auth/auth-provider";
 import { createClient } from "@/lib/supabase/client";
+import { isPublicTestMode } from "@/lib/public-test-mode";
 import { SupabaseSetupNotice } from "@/components/auth/supabase-setup-notice";
 import type { MilestoneSubmissionRecord, ProjectRecord } from "@/types/project";
 
@@ -29,7 +30,7 @@ export default function EvidenceIntelligencePage() {
 
   const loadProjects = useCallback(async () => {
     const supabase = createClient();
-    if (!supabase || !profile) return;
+    if (!supabase || (!profile && !isPublicTestMode())) return;
     const { data } = await supabase
       .from("projects")
       .select("id, title")

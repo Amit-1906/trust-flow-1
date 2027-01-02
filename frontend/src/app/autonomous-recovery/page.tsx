@@ -18,6 +18,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/components/auth/auth-provider";
 import { createClient } from "@/lib/supabase/client";
+import { isPublicTestMode } from "@/lib/public-test-mode";
 import { SupabaseSetupNotice } from "@/components/auth/supabase-setup-notice";
 
 interface RecoveryCase {
@@ -44,7 +45,7 @@ export default function AutonomousRecoveryPage() {
 
   const loadCases = useCallback(async () => {
     const supabase = createClient();
-    if (!supabase || !profile) {
+    if (!supabase || (!profile && !isPublicTestMode())) {
       setLoading(false);
       return;
     }
